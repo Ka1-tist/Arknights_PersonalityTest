@@ -3,8 +3,6 @@
 基于《明日方舟》的**性格测评静态网站**：选择性别与年龄后开始答题，测出你的性格画像，
 再与四星 / 五星 / 六星干员的性格档案逐一比对，给出最接近的干员与评语。
 
-![首页](docs/screenshots/home.png)
-
 ## 快速开始
 
 **在线访问：** <https://ka1-tist.github.io/Arknights_PersonalityTest/>
