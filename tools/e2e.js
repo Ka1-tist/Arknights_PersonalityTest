@@ -233,10 +233,10 @@ const BASE_PER_DIM = 5;
       return { name, stars, score, hint };
     });
   };
-  // 全选“完全是我”→ 画像平缓
+  // 全选“完全是我”→ 触发隐藏的“乱选”机制，改由二星机械干员接管
   const flatRes = await tryAnswers(() => 'A');
-  check('平缓画像仍强制匹配四至六星干员', flatRes.stars >= 4 && !['Lancet-2', 'Castle-3', 'THRM-EX'].includes(flatRes.name), `${flatRes.name} / ${flatRes.stars}★ / ${flatRes.score}`);
-  check('平缓画像给出“匹配偏弱”提示', flatRes.hint >= 1, `提示数 ${flatRes.hint}`);
+  check('全程同一选项 → 隐藏机制给出二星机械干员', flatRes.stars === 2 && ['Lancet-2', 'Castle-3', 'THRM-EX'].includes(flatRes.name), `${flatRes.name} / ${flatRes.stars}★ / ${flatRes.score}`);
+  check('乱选结果附带提示', flatRes.hint >= 1, `提示数 ${flatRes.hint}`);
   await fbp.waitForTimeout(600);
   await fbp.screenshot({ path: path.join(SHOT, '08-flat.png'), fullPage: true });
 

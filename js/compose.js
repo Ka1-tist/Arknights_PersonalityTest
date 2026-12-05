@@ -109,6 +109,14 @@
     const ms = an.ms;
     const op = ms.primary;
     const lines = [];
+    // 隐藏机制：被判为乱选
+    if (ms.pranked) {
+      return [
+        '你其实是在乱选对吧？',
+        `每一次作答，你都点了同一个选项。哪怕系统把题目换成意思完全相反的那一道，你的答案也没有变过——这份“档案”里没有性格，只有一片被糊弄过去的时间。`,
+        `所以罗德岛派来的是「${op.name}」，一台量产的机械干员。它不擅长分辨人，只擅长把数据原样记录：本次作答没有可用的性格信息。`
+      ];
+    }
     lines.push(
       `综合 12 个维度，与你最接近的干员是「${op.name}」——${op.type}。`
     );
@@ -139,6 +147,13 @@
     const ms = an.ms;
     const sc = an.sc;
     const lines = [];
+    if (ms.pranked) {
+      return [
+        '这几次作答里，几乎看不到任何犹豫的痕迹：每一题都是同一个选项，连意思相反的题目也没有区别。',
+        '所以这次没有性格侧写——不是你的性格难以描述，而是你压根没有把性格交给这套题。',
+        '【下一份委托】如果你愿意认真再做一次，换个选项试试：真实的答案通常不会一整排都一样。'
+      ];
+    }
     const ranked = an.strengths;
     const topDim = D.dims[ranked[0]];
     const secondDim = D.dims[ranked[1]];
@@ -206,6 +221,10 @@
   function narrative(an) {
     const ms = an.ms;
     const op = ms.primary;
+    if (ms.pranked) {
+      return '本次作答的每一题都落在了同一个选项上，连被替换过的相反题目也没有改变选择。按照评定规则，本次结果不纳入性格档案，交由量产的二星机械干员「' +
+        op.name + '」记录归档。';
+    }
     const syn = synergyList(an, 1);
     const parts = [];
     parts.push(

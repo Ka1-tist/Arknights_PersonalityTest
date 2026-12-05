@@ -205,7 +205,7 @@ window.RHODES_DATA.questions = {
   D: [
     { t: '我习惯把要做的事列成清单，并按照顺序完成。', theme: 'all', pol: 'A' },
     { t: '我的物品与环境通常摆放得井井有条。', theme: 'all', pol: 'A' },
-    { t: '我更喜欢事先确定好时间、地点与流程，而不是临场再定。', theme: 'all', pol: 'A' },
+    { t: '我更喜欢事先确定好时间、地点与流程，而不是临场再定。', theme: 'planfirst', pol: 'A' },
     { t: '规则和约定一旦定下，我就会认真遵守。', theme: 'all', pol: 'A' },
     { t: '看到混乱的场面，我会本能地想去整理和归位。', theme: 'all', pol: 'A' },
     { t: '我很少在最后一刻才完成任务。', g: '*', a: 'all', theme: 'deadline', pol: 'A' },
@@ -233,7 +233,7 @@ window.RHODES_DATA.questions = {
   B: [
     { t: '如果规矩不合理，我会毫不犹豫地绕开它。', theme: 'all', pol: 'A' },
     { t: '我讨厌被人规定几点做什么、必须怎么做。', theme: 'all', pol: 'A' },
-    { t: '比起计划表，我更相信临场的感觉。', theme: 'all', pol: 'A' },
+    { t: '比起计划表，我更相信临场的感觉。', theme: 'planfirst', pol: 'D' },
     { t: '我常常想到什么就去做什么，很少提前安排太久。', theme: 'all', pol: 'A' },
     { t: '被人反复催促或安排时，我会感到烦躁。', theme: 'all', pol: 'A' },
     { t: '我喜欢随性的生活，哪怕有些凌乱也没关系。', g: '*', a: 'all', theme: 'casual', pol: 'A' },

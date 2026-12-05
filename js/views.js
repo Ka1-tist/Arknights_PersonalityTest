@@ -105,7 +105,9 @@
   function opCard(op, an) {
     const fac = D.factions[op.faction] || { name: op.faction, tag: '' };
     const ms = an.ms;
-    const score = Math.round(an.ms.ranked.find((r) => r.op.id === op.id).overall);
+    const hit = an.ms.ranked.find((r) => r.op.id === op.id);
+    // 二星机械干员不在常规比对列表里（乱选结果），此时沿用引擎给出的匹配度
+    const score = Math.round(hit ? hit.overall : (an.ms.bestScore || 0));
     return `<div class="op-card ${'r' + op.rarity}">
       <div class="rarity-bar"></div>
       <div class="op-figure">${App.portraitHTML(op, 320, 'full')}</div>

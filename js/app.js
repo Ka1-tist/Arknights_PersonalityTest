@@ -200,7 +200,7 @@
     const app = document.getElementById('app');
     if (!app) return;
     const page = document.body.getAttribute('data-page') || '';
-    app.innerHTML = backdrop() + header(page) + `<main class="main" id="main">${html}</main>` + footer();
+    app.innerHTML = `${backdrop()}${header(page)}<main class="main" id="main">${html}</main>${footer()}`;
     if (opts && opts.afterRender) opts.afterRender(app);
     startClock();
     window.scrollTo(0, 0);
