@@ -51,21 +51,39 @@
   const PRANK = D.prank || {};
   let trap = (App.Store.read() || {}).trap || null; // { slot, letter, theme, srcKey, oppKey, originalKey }
 
-  // 恢复位置：若先前生成的陷阱题还没作答，则沿用替换后的题目
-  if (trap && trap.slot >= 0 && trap.oppKey && !answers[trap.oppKey]) {
+  // 恢复位置：若先前生成的陷阱题还没作答，则沿用替换后的题目；否则回到未作答的那一题
+  if (trap && trap.slot >= 0 && trap.oppKey) {
     const [tdim, tidx] = trap.oppKey.split('#');
     items[trap.slot] = { dim: tdim, index: Number(tidx), text: D.questions[tdim][Number(tidx)].t };
   }
-  const firstUnanswered = items.findIndex((it) => !answers[it.dim + '#' + it.index]);
+  const firstUnanswered = items.findIndex((it, i) => (trap && trap.slot === i) || !answers[it.dim + '#' + it.index]);
   idx = firstUnanswered >= 0 ? firstUnanswered : 0;
 
   function keyOf(it) { return it.dim + '#' + it.index; }
-  /** 当前试卷实际包含的题目：陷阱题替换后的位置要按“替换后的题目”计数 */
+  /** 指定位置实际显示的题目（陷阱题代入的位置以“代入的题”为准，除非它已作废或被拒） */
+  function displayedAt(i) {
+    if (trap && trap.slot === i && trap.oppKey) {
+      const [d, k] = trapOppKey().split('#');
+      return { dim: d, index: Number(k), text: D.questions[d][Number(k)].t };
+    }
+    return items[i];
+  }
+
+  /** 陷阱位当前显示的题目键：未作答 → 代入题；判为乱选 → 代入题（答案同字母）；改选通过 → 原题 */
+  function trapOppKey() {
+    if (!trap || !trap.oppKey) return trap.originalKey;
+    const used = !!answers[trap.oppKey];
+    if (trap.failed || !used) return trap.oppKey;
+    if (trap.resolved || !!answers[trap.originalKey]) return trap.originalKey;
+    return trap.oppKey;
+  }
+
+  /** 当前试卷实际包含的题目（陷阱位按实际显示的那道题计算） */
   function paperItems() {
-    if (!trap || trap.slot == null || !trap.oppKey) return items;
     const copy = items.slice();
-    const [d, i] = trap.oppKey.split('#');
-    copy[trap.slot] = { dim: d, index: Number(i), text: D.questions[d][Number(i)].t };
+    if (trap && trap.slot != null && trap.oppKey) {
+      copy[trap.slot] = displayedAt(trap.slot);
+    }
     return copy;
   }
   function doneCount() {
@@ -134,7 +152,9 @@
   }
 
   function render() {
-    const it = items[idx];
+    const base = items[idx];
+    // 当前显示的位置可能被陷阱题替换过，需要按“实际显示的题目”渲染，并用同一种方式取答案
+    const it = displayedAt(idx);
     const dim = itemDim(it);
     const qNoInDim = D.questions[it.dim].indexOf(it.text) + 1;
     // 若处于未提交的“按已完成部分生成”状态，继续作答时清掉旧报告，避免结果页误判
@@ -227,27 +247,33 @@
     const total = items.length;
     const answeredCount = doneCount();
     if (answeredCount < Math.max(2, PRANK.sameLetterMin || 2) || answeredCount / total < (PRANK.progressAtLeast || 0.5)) return;
-    const letters = items.map((it) => answers[keyOf(it)]).filter(Boolean);
+    const shown = items.slice(0, nextIdx).map((it, i) => displayedAt(i));
+    const letters = shown.map((it) => answers[keyOf(it)]).filter(Boolean);
     if (letters.length < (PRANK.sameLetterMin || 2)) return;
-    const same = letters.every((x) => x === letters[0]);
-    if (!same) return;
-    // 最近 5 题中挑一道，替换成“其对立维度”里的题（同一处境、相反处境下的自己）
-    const recent = items.slice(Math.max(0, nextIdx - 5), nextIdx);
+    if (!letters.every((x) => x === letters[0])) return; // 并非全程同一选项
+
+    // 最近 5 题
+    const recent = items.slice(Math.max(0, nextIdx - 5), nextIdx).map((it, i) => displayedAt(i)); 
+    // 本卷已出现的题目（含最近 5 题与后续题目），陷阱题不能与它们重复
+    const inPaper = new Set(items.map(keyOf).concat(shown.map(keyOf)));
+    const pickFree = (dim2, preferTheme) => {
+      const list = (D.questions[dim2] || []).map((x, i) => ({ dim: dim2, index: i, text: x.t, theme: x.theme || 'all' }));
+      const ok = (x) => !inPaper.has(keyOf(x));
+      return (preferTheme && list.find((x) => x.theme === preferTheme && ok(x))) || list.find(ok) || null;
+    };
+
     for (const srcItem of recent) {
       const srcQ = D.questions[srcItem.dim][srcItem.index];
       const srcPol = srcQ.pol || 'A';
       let variant = null;
       if (srcPol === 'D') {
-        // 反向题 → 换回同维度同主题的正向题
+        // 反向题 → 换回同维度同主题的正向题（且不能与本卷其它题目重复）
         const v = variantOf(srcItem.dim, srcQ, 'A');
-        if (v) variant = { dim: v.dim, index: v.i, text: v.q.t };
+        if (v && !inPaper.has(v.dim + '#' + v.i)) variant = { dim: v.dim, index: v.i, text: v.q.t };
       }
       if (!variant) {
-        // 正向题 → 换到该维度的对立维度（含义相反），优先主题相同的题
-        const oppDim = D.dims[srcItem.dim].opposite;
-        const pool = (D.questions[oppDim] || []).map((x, i) => ({ dim: oppDim, i, q: x }));
-        const same = pool.find((x) => x.q.theme === srcQ.theme) || pool[0];
-        if (same) variant = { dim: same.dim, index: same.i, text: same.q.t };
+        // 正向题 → 换到该维度的对立维度（含义相反），优先同主题
+        variant = pickFree(D.dims[srcItem.dim].opposite, srcQ.theme);
       }
       if (!variant) continue;
       const original = items[nextIdx];
@@ -275,32 +301,30 @@
     if (!it) return;
     const given = answers[keyOf(it)];
     if (!given || given === trap.letter) return;
-    // 被试没有给出同样的答案：陷阱题作废，原本的题目回到原位
-    if (trap.originalKey) {
-      const [dim, idx] = trap.originalKey.split('#');
-      items[trap.slot] = { dim, index: Number(idx), text: trap.originalText || D.questions[dim][Number(idx)].t };
-    }
+    // 被试没有给出同样的答案：陷阱题作废，原本的题目按 displayedAt 的规则回到原位
     trap.resolved = true;
     trap.failed = false;
     App.Store.patch({ trap });
   }
 
-  /** 若当前题之前就是陷阱题，检查被试是否仍选了同一个选项 */
-  function noteTrapAnswer() {
-    if (!trap) return;
-    const it = items[trap.slot];
-    const given = it ? answers[keyOf(it)] : null;
-    if (!given) return;
-    const store = App.Store.read() || {};
-    if (given === trap.letter) {
-      const same = (trap.failCount = (trap.failCount || 0) + 1);
-      trap.failed = same >= (PRANK.failIfSameCount || 1);
-    } else {
-      trap.failed = false;
-    }
+  /** 陷阱题作答后：若改选，则陷阱作废、原题复位；若与原来相同，则判定为乱选 */
+  function settleTrap(key) {
+    if (!trap || trap.resolved || trap.failed) return;
+    if (key === undefined) return;
     // 被试发现自己被测试 / 修改了陷阱题答案 → 视为通过
+    const store = App.Store.read() || {};
     if (store.report && store.report.prank) App.Store.patch({ report: null });
-    App.Store.patch({ trap });
+    if (key === trap.letter) {
+      trap.failed = true;
+    } else {
+      // 没有给出同样的答案：陷阱题作废，原本的题目回到原位
+      trap.failed = false;
+      trap.resolved = true;
+    }
+    // 只保留“当前显示的那道题”的答案，避免残留另一题的答案导致计数错乱
+    if (trap.oppKey && keyOf(displayedAt(idx)) !== trap.oppKey) delete answers[trap.oppKey];
+    if (trap.originalKey && keyOf(displayedAt(idx)) !== trap.originalKey) delete answers[trap.originalKey];
+    App.Store.patch({ answers, trap });
   }
 
   /** 记录原始作答顺序：只有“可见选项被真实点击”时才记一道，避免恢复时重复计数 */
@@ -312,12 +336,13 @@
   }
 
   function answer(key) {
-    const it = items[idx];
+    const it = displayedAt(idx);
+    if (answers[keyOf(it)] === key) return; // 本题已记录该答案，忽略重复点击
     answers[keyOf(it)] = key;
     save();
     markAnswered(it);
     lastKeyAction = null;
-    noteTrapAnswer();
+    settleTrap(key);
     resolveTrapIfChanged();
     // 自动前进：仅当仍停留在触发前进的那一题时才前进，快速连续点击也不会跑偏
     const from = idx;
@@ -326,7 +351,10 @@
     if (idx < items.length - 1) {
       advanceTimer = setTimeout(() => {
         if (idx === from && advanceFrom === from) {
-          idx += 1;
+          // 跳过已答过的位置（陷阱题代入的那道题可能早已作答），直到找到没答过的一题
+          let next = from + 1;
+          while (next < items.length - 1 && answers[keyOf(displayedAt(next))]) next += 1;
+          idx = next;
           maybeTrap(idx);
           render();
         }
@@ -452,7 +480,14 @@
           report: (App.Store.read() || {}).report || null,
           confirmOpen: !!document.querySelector('.modal-mask')
         }),
-        items: items.map((it) => ({ dim: it.dim, index: it.index, text: it.text }))
+        items: items.map((it) => ({ dim: it.dim, index: it.index, text: it.text })),
+        snapshot: () => ({
+          idx,
+          trap,
+          items: items.map((it, i) => ({ i, key: keyOf(it), text: it.text, shown: keyOf(displayedAt(i)) })),
+          answers,
+          done: doneCount()
+        })
       });
 
       render();
