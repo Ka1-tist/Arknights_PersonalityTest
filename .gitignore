@@ -1,0 +1,7 @@
+# 本地工具与临时文件
+node_modules/
+_tools/
+_shots/
+*.log
+.DS_Store
+Thumbs.db
