@@ -167,7 +167,7 @@
   function score(items, answers) {
     const groups = {};
     for (const d of DIM_IDS) groups[d] = [];
-    const letters = []; // 按作答顺序记录所选选项字母（用于识别“全程乱选同一项”）
+    const letters = []; // 已作答题目的数量记录
     for (const it of items) {
       const key = it.dim + '#' + it.index;
       const opt = D.options.find((o) => o.key === answers[key]);
@@ -214,9 +214,7 @@
       u, p, raw, count, variance, corr, spread, avgVar,
       consistency: Math.round(clamp(mean(DIM_IDS.map((d) => corr[d])), 0, 1) * 100),
       unanswered: items.length - letters.length,
-      total: items.length,
-      answered: letters.length,
-      answeredKey: letters.length ? (letters.every((x) => x === letters[0]) ? letters[0] : null) : null
+      total: items.length
     };
   }
 
@@ -290,21 +288,9 @@
     const spread = Math.max.apply(null, uVals) - Math.min.apply(null, uVals);
     const flat = spread < CFG.flatness;          // 画像是否过于平缓（仅作为提示）
     const weak = !!(top && top.fit < CFG.threshold); // 相似度是否偏低（仅作为提示）
-
-    // 隐藏机制：全程每一题都选了同一个选项（A/B/C/D）→ 判定为乱选，改由二星机械干员接管
-    const pranked = !!sc.answeredKey && sc.answered > 0;
-    let primary = top.op;
-    if (pranked) {
-      const machines = D.operators.filter((o) => o.rarity === 2);
-      if (machines.length) {
-        const rnd = (typeof CFG.pickMachine === 'function' ? CFG.pickMachine() : Math.random());
-        primary = machines[Math.min(machines.length - 1, Math.floor(rnd * machines.length))];
-      }
-    } else {
-      // 强制匹配：无论画像是否平缓，都给出四至六星干员中最接近的一位
-      primary = top.op;
-    }
-    const close = !pranked && !!second && top.fit - second.fit < CFG.margin;
+    // 强制匹配：无论画像是否平缓，都给出四至六星干员中最接近的一位
+    const primary = top.op;
+    const close = !!second && top.fit - second.fit < CFG.margin;
 
     return {
       us, ut, pt,
@@ -312,15 +298,14 @@
       top: ranked.slice(0, CFG.topK),
       alt: ranked.slice(1, CFG.topK + 1),
       primary,
-      isFallback: pranked,
-      pranked,
+      isFallback: false,
       weak,
       close,
       spread,
       flat,
       topSim: top.fit,
       topBest: top.fit,
-      bestScore: pranked ? Math.round(CFG.prankFloor * 100) : top.overall
+      bestScore: top.overall
     };
   }
 

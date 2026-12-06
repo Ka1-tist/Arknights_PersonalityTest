@@ -52,7 +52,7 @@ const ok = (n, c, e) => { console.log(`${c ? '  ✓' : '  ✗'} ${n}${e ? '  ' +
     const label = `${mode === 'deep' ? '完整' : '快速'} · 全选 ${letter}`;
     ok(`${label}：没有题目被预先选中`, preselect === 0, `预选 ${preselect} 次，拜访 ${visited} 题`);
     ok(`${label}：没有重复出现的题目`, dupInPaper === 0, `重复 ${dupInPaper} 题`);
-    ok(`${label}：出现矛盾题并判为乱选`, sawTrap, '');
+    ok(`${label}：不再出现被替换的矛盾题`, !sawTrap, '');
     ok(`${label}：完成进度与已答记录一致`, fin.keys === fin.done, `keys=${fin.keys} done=${fin.done}/${fin.total}`);
     ok(`${label}：无 JS 报错`, errors.length === 0, errors.join(' | '));
     await ctx.close();

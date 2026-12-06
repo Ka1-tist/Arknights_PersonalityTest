@@ -1,4 +1,4 @@
-/* 干员档案：浏览全部四至六星干员及其性格档案，并支持与本人结果对照 */
+/* 干员档案：浏览全部四至六星干员及其性格档案 */
 (function () {
   'use strict';
   const D = window.RHODES_DATA;
@@ -6,18 +6,6 @@
   const App = window.RHODES.App;
   const util = App.util;
   const esc = util.esc;
-
-  const saved = App.Store.read();
-  let myRank = null;
-  if (saved && saved.selection && saved.answers && Object.keys(saved.answers).length) {
-    try {
-      const items = E.buildPaper({ plan: saved.selection, depth: saved.mode });
-      const an = E.analyze(items, saved.answers);
-      myRank = {};
-      an.ms.ranked.forEach((r) => { myRank[r.op.id] = Math.round(r.overall); });
-      myRank.__primary = an.ms.primary.id;
-    } catch (e) { myRank = null; }
-  }
 
   const state = { rarity: 0, cls: '', sort: 'rarity' };
   const idParam = util.qs('id');
@@ -32,14 +20,11 @@
     if (state.rarity) arr = arr.filter((o) => o.rarity === state.rarity);
     if (state.cls) arr = arr.filter((o) => o.className === state.cls);
     if (state.sort === 'rarity') arr.sort((a, b) => b.rarity - a.rarity || a.name.localeCompare(b.name, 'zh'));
-    else if (state.sort === 'fit' && myRank) arr.sort((a, b) => (myRank[b.id] || 0) - (myRank[a.id] || 0));
     else arr.sort((a, b) => String(D.factions[a.faction] && D.factions[a.faction].name).localeCompare(String(D.factions[b.faction] && D.factions[b.faction].name), 'zh') || a.name.localeCompare(b.name, 'zh'));
     return arr;
   }
 
   function tile(op) {
-    const fit = myRank ? myRank[op.id] : null;
-    const isPrimary = myRank && myRank.__primary === op.id;
     return `<a class="op-tile ${'r' + op.rarity}" data-op="${op.id}" href="codex.html?id=${encodeURIComponent(op.id)}">
       <span class="rarity-edge"></span>
       <span class="tile-figure">${App.portraitHTML(op, 120, 'full')}</span>
@@ -47,7 +32,6 @@
         <span class="t-name">${esc(op.name)}</span>
         <span class="t-stars">${util.starStr(op.rarity)} · ${esc(op.className)}</span>
         <span class="t-type">${esc(op.type)}</span>
-        ${fit != null ? `<span class="mini-bar"><i style="width:${fit}%"></i></span><span class="t-fit">匹配度 ${fit}${isPrimary ? ' · 最接近' : ''}</span>` : ''}
       </span>
     </a>`;
   }
@@ -66,7 +50,6 @@
     <p class="muted" style="max-width:820px">
       本库收录 ${total} 位四至六星干员的性格档案与立绘。
       标签为档案整理者（PRTS）依据干员语音、档案与剧情线索归纳的主观印象，供比对参考。
-      ${myRank ? '<b class="gold">已载入你的测评结果，卡片上显示与你的匹配度。</b>' : ''}
     </p>
 
     <div class="codex-toolbar">
@@ -82,7 +65,6 @@
       <div class="filters" id="sortFilters">
         <button class="filter on" data-s="rarity">按星级</button>
         <button class="filter" data-s="faction">按阵营</button>
-        ${myRank ? '<button class="filter" data-s="fit">按匹配度</button>' : ''}
       </div>
     </div>
 
@@ -100,7 +82,6 @@
   function modal(op) {
     const fac = D.factions[op.faction] || { name: op.faction, tag: '' };
     const dims = Object.keys(op.v).sort((a, b) => op.v[b] - op.v[a]);
-    const fit = myRank ? myRank[op.id] : null;
     const mask = document.createElement('div');
     mask.className = 'modal-mask';
     mask.innerHTML = `<div class="modal ${'r' + op.rarity}" role="dialog" aria-modal="true" aria-label="${esc(op.name)} 档案">
@@ -123,7 +104,6 @@
         <div class="dims-inline">
           ${dims.map((d) => `<span class="${op.v[d] === 2 ? 'top' : ''}" style="color:${D.dims[d].color};border-color:${op.v[d] === 2 ? 'currentColor' : ''}">${D.dims[d].name} ${op.v[d] === 2 ? '★★' : '★'}</span>`).join('')}
         </div>
-        ${fit != null ? `<div class="match-badge"><b>${fit}</b><span>与你（本机最近一次测评）的匹配度</span></div>` : '<p class="dim" style="font-size:12px">完成测评后，这里会显示你与该干员的匹配度。</p>'}
       </div>
     </div>`;
     document.body.appendChild(mask);

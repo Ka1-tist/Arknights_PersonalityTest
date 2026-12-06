@@ -191,9 +191,12 @@ const BASE_PER_DIM = 5;
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(SHOT, '05-codex.png') });
+  const codexFit = await page.evaluate(() => ({ fitText: document.body.innerText.includes('匹配度'), fitBtn: !!document.querySelector('[data-s="fit"]') }));
+  check('干员档案不显示与最近一次测评的匹配度', !codexFit.fitText && !codexFit.fitBtn, JSON.stringify(codexFit));
   await page.goto(url('codex.html?id=kaltsit'));
   await page.waitForSelector('.modal');
   check('档案弹窗', (await page.locator('.modal .op-name').innerText()) === '凯尔希');
+  check('档案弹窗不显示匹配度', !(await page.locator('.modal').innerText()).includes('匹配度'));
   await page.keyboard.press('Escape');
 
   /* 6. 手册只剩 01/04/05/06 */
@@ -233,10 +236,13 @@ const BASE_PER_DIM = 5;
       return { name, stars, score, hint };
     });
   };
-  // 全选“完全是我”→ 触发隐藏的“乱选”机制，改由二星机械干员接管
+  // 全选“完全是我”→ 按正常规则强制匹配四至六星干员（隐藏机制已移除）
   const flatRes = await tryAnswers(() => 'A');
-  check('全程同一选项 → 隐藏机制给出二星机械干员', flatRes.stars === 2 && ['Lancet-2', 'Castle-3', 'THRM-EX'].includes(flatRes.name), `${flatRes.name} / ${flatRes.stars}★ / ${flatRes.score}`);
-  check('乱选结果附带提示', flatRes.hint >= 1, `提示数 ${flatRes.hint}`);
+  check('全程同一选项 → 仍匹配四至六星干员', flatRes.stars >= 4 && !['Lancet-2', 'Castle-3', 'THRM-EX'].includes(flatRes.name), `${flatRes.name} / ${flatRes.stars}★ / ${flatRes.score}`);
+  const flatFirst = await fbp.evaluate(() => { const c = document.querySelector('.comment'); return c ? c.innerText.trim().split('\n')[0] : ''; });
+  check('全程同一选项不再出现“乱选”评语', flatFirst !== '你其实是在乱选对吧？', flatFirst.slice(0, 20));
+  const metaText = await fbp.evaluate(() => (document.querySelector('.main > p.muted') || {}).innerText || '');
+  check('结果页不显示性别与年龄段', !/选题依据|未满 18 岁|已成年/.test(metaText), metaText.replace(/\s+/g, ' ').slice(0, 60));
   await fbp.waitForTimeout(600);
   await fbp.screenshot({ path: path.join(SHOT, '08-flat.png'), fullPage: true });
 
