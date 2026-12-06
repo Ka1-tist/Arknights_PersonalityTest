@@ -228,8 +228,7 @@
   }
 
   /** 余弦相似度 0~1 → 匹配度刻度：[lo, mid, hi] 三点定标的分段幂函数映射
-   *  c ≤ lo → 0；c = mid → 50；c ≥ hi → 95~100；不扣共性的画像余弦普遍偏高，
-   *  因此标定区间由 matchConfig.fitCurve 决定，且不做上限截断以保证区分度 */
+   *  仍保留给“按维度逐项”的可读性；新版整体匹配度使用 matchCalibration 分位数标定 */
   function simToFit(c) {
     const [lo, mid, hi] = CFG.fitCurve || [0.76, 0.855, 0.95];
     const p = CFG.fitSoft || 1;
@@ -239,47 +238,85 @@
     return 0.95 + 0.05 * Math.min(1, (c - hi) / (1 - hi + 1e-6));
   }
 
+  /** 分段线性标定：把 raw 映射成可读分数（曲线形态由 matchCalibration 决定） */
+  function calibrate(raw) {
+    const cal = CFG.matchCalibration || { points: [[0.69, 3], [0.72, 30], [0.80, 62], [0.86, 80], [0.90, 90], [0.93, 96], [1.0, 100]] };
+    const pts = cal.points;
+    if (raw <= pts[0][0]) return Math.max(0, pts[0][1] * (raw / (pts[0][0] || 1)));
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1];
+      const [x1, y1] = pts[i];
+      if (raw <= x1) return y0 + ((raw - x0) / (x1 - x0)) * (y1 - y0);
+    }
+    return Math.min(100, pts[pts.length - 1][1]);
+  }
+
+  /** 线性插值查表：xs 递增、ys 对应 */
+  function interp(xs, ys, x) {
+    if (x <= xs[0]) return ys[0];
+    for (let i = 1; i < xs.length; i++) {
+      if (x <= xs[i]) return ys[i - 1] + ((x - xs[i - 1]) / (xs[i] - xs[i - 1])) * (ys[i] - ys[i - 1]);
+    }
+    return ys[ys.length - 1];
+  }
+
   /**
+   * 新版匹配（v2）：余弦相似度 + 逐维度契合度，再由分位标定得出可读的匹配度
+   * - raw 决定排名与分数，保证“最接近的人最像”；
+   * - 分数整体经过标定，避免所有人都落在很低的区间。
    * @param {Object} sc  score() 的结果
    */
   function match(sc) {
     const us = normalize(sc.u);
-    // 固有性格：不做“扣共性”，避免把个人画像压成小残差后失去区分度
-    const ut = us;
-    const pt = sc.p;
     const regular = D.operators.filter((o) => o.rarity >= 4);
+    const idealScore = CFG.idealByTier || { 2: 0.85, 1: 0.6, 0: 0.3 };
+    const wCos = CFG.wCos == null ? 0.7 : CFG.wCos;
+    const wProfile = CFG.wProfile == null ? 0.3 : CFG.wProfile;
 
-    // 预计算每位干员的归一化档案
-    const profiles = regular.map((op) => ({ op, pn: normalize(op.v) }));
-
-    const ranked = profiles.map((x) => {
-      // 固有性格相似度 与 作答风格相似度
-      const inherent = cos(ut, x.pn);
-      const style = cos(pt, x.pn);
-      const fit = clamp(
-        CFG.wInherent * simToFit(inherent) + CFG.wAnswer * simToFit(style),
-        0, 1
-      ) * (x.op.cv || 1);
-      return { op: x.op, inherent, style, fit, sim: fit };
+    const ranked = regular.map((op) => {
+      const pn = normalize(op.v);
+      const cosv = cos(us, pn);
+      // 逐维度契合度：按本人该维度的强烈程度加权（越强的特质越重要）
+      let wSum = 0;
+      let sSum = 0;
+      for (const d of DIM_IDS) {
+        const weight = Math.pow(Math.max(0.15, sc.u[d]), 1.3);
+        const ideal = idealScore[op.v[d] || 0];
+        sSum += weight * (1 - Math.abs(sc.u[d] - ideal));
+        wSum += weight;
+      }
+      const profileMatch = sSum / (wSum || 1);
+      const raw = wCos * cosv + wProfile * profileMatch;
+      // 排序分：加上“边际信号”——干员档案的侧重点越接近个人画像最强的维度越靠前，
+      // 用于区分整体相似的干员（例如同样温和坚定的几位中，谁的档案更贴住你的强项）
+      let edge = 0;
+      for (const d of DIM_IDS) {
+        const opVal = op.v[d] || 0;
+        if (!opVal) continue;
+        edge += (opVal / 4) * (sc.u[d] > 0.5 ? (sc.u[d] - 0.5) * 2 : -(0.5 - sc.u[d]));
+      }
+      const rank = raw * (op.cv || 1) + (CFG.edgeWeight || 0.05) * (edge / 6);
+      return { op, inherent: cosv, profileMatch, raw, edge, fit: raw * (op.cv || 1), rank, sim: raw };
     });
-    ranked.sort((a, b) => b.fit - a.fit || b.inherent - a.inherent);
+    // 排名：raw × 决定性程度 cv + 边际信号
+    ranked.sort((a, b) => b.rank - a.rank || b.raw - a.raw);
 
-    // 逐维度匹配度（+2 视为完全契合，占优的维度得分最高）
+    // 逐维度的“人-干员”契合度（用于雷达与说明）
     for (const r of ranked) {
       const dims = {};
       for (const d of DIM_IDS) {
-        const opVal = r.op.v[d] || 0;
-        const ideal = opVal === 2 ? 1 : opVal === 1 ? 0.7 : 0.18;
-        dims[d] = sc.count[d]
-          ? clamp(ideal * (sc.u[d] / 0.85), 0, 1)
-          : ideal;
+        const ideal = idealScore[r.op.v[d] || 0];
+        dims[d] = clamp(1 - Math.abs(sc.u[d] - ideal), 0, 1);
       }
       r.dims = dims;
-      const mix = CFG.scoreMix == null ? 0.85 : CFG.scoreMix;
-      r.overall = Math.round(
-        (mix * r.fit + (1 - mix) * mean(DIM_IDS.map((d) => dims[d]))) * 100
-      );
       r.reason = reasonFor(sc.u, r.op);
+    }
+    // 分数 = 曲线标定：由相似度决定整体高度（高相似度高分，普通答题者偏低）
+    const topRaw = ranked.length ? ranked[0].raw : 0;
+    for (const r of ranked) {
+      const gap = Math.max(0, topRaw - r.raw);
+      r.spread = clamp(1 - gap / (CFG.gapScale || 0.16), 0, 1);
+      r.overall = Math.round(clamp(calibrate(r.raw), 0, 100));
     }
 
     const top = ranked[0];
@@ -287,13 +324,12 @@
     const uVals = DIM_IDS.map((d) => sc.u[d]);
     const spread = Math.max.apply(null, uVals) - Math.min.apply(null, uVals);
     const flat = spread < CFG.flatness;          // 画像是否过于平缓（仅作为提示）
-    const weak = !!(top && top.fit < CFG.threshold); // 相似度是否偏低（仅作为提示）
-    // 强制匹配：无论画像是否平缓，都给出四至六星干员中最接近的一位
-    const primary = top.op;
-    const close = !!second && top.fit - second.fit < CFG.margin;
+    const weak = !!top && top.overall < (CFG.weakScore || 45); // 匹配度偏低时给出温和提示
+    const primary = top.op;                      // 强制匹配：始终给出四至六星干员中最接近的一位
+    const close = !!second && top.overall - second.overall < (CFG.margin || 3);
 
     return {
-      us, ut, pt,
+      us, ut: us, pt: sc.p,
       ranked,
       top: ranked.slice(0, CFG.topK),
       alt: ranked.slice(1, CFG.topK + 1),
@@ -303,9 +339,9 @@
       close,
       spread,
       flat,
-      topSim: top.fit,
-      topBest: top.fit,
-      bestScore: top.overall
+      topSim: top.raw,
+      topBest: top.raw,
+      bestScore: top ? top.overall : 0
     };
   }
 
